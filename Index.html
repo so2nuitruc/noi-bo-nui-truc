@@ -112,7 +112,7 @@ button.ic{display:inline-flex;align-items:center;justify-content:center;gap:5px;
 .trich{font-size:14px;color:var(--mo);border-left:3px solid #d9c5a8;padding-left:8px;margin-top:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dangtra{display:flex;align-items:center;gap:8px;background:#f3e3cc;border-radius:12px;padding:4px 4px 4px 12px;margin-bottom:8px;font-size:15px}.dangtra span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .toden{animation:toden 1s 3}@keyframes toden{50%{box-shadow:0 0 0 4px var(--caramel)}}
-@media(max-width:400px){#nutY,.hang{gap:4px}#nutY .ic,.hang .ic{min-width:36px;padding:4px 3px}#nutY .chinh,.hang .chinh{min-width:44px}}
+@media(max-width:440px){#nutY,.hang{gap:4px}#nutY .ic,.hang .ic{min-width:36px;padding:4px 3px}#nutY .chinh,.hang .chinh{min-width:44px}}
 [hidden]{display:none!important}
 </style></head><body>
 <div id="nen" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
@@ -153,8 +153,12 @@ const sanSang=new Promise(ok=>{
 }).then(()=>{if(!/^[a-f0-9]{24}$/.test(luu.may))ghi({may:maMoi()})});
 // Tên để tag, lấy từ app tổng khi cần; mở riêng thì không có danh sách nên không hiện nút @
 const nutTag=[],TAT='Tất cả mọi người';let dsTen=null,doiTen=[];
-addEventListener('message',e=>{if(e.source===top&&APP.includes(e.origin)&&e.data&&e.data.nt==='nhansu'){const l=Array.isArray(e.data.ten)?e.data.ten.map(String):[];if(l.length)dsTen=[TAT,...l,'Bù nhìn'];for(const f of doiTen.splice(0))f()}});
-const layTen=()=>dsTen?Promise.resolve():new Promise(ok=>{doiTen.push(ok);if(trongApp)top.postMessage({nt:'nhansu'},trongApp);setTimeout(ok,2e4)});
+addEventListener('message',e=>{if(e.source===top&&APP.includes(e.origin)&&e.data&&e.data.nt==='nhansu'){nhanTen(e.data.ten)}});
+// Trang chủ mở từ trước có thể là bản cũ, không biết trả lời: chờ một chút rồi tự hỏi thẳng app Checklist
+const LINK_TEN='https://script.google.com/macros/s/AKfycbxMfvA0T0uz8sX5jOHMZHSxOoIuwE8xkQtp6bjHkzv8QPkEazUjEZJxMJ7PQvULLdl0/exec';
+const nhanTen=l=>{if(!Array.isArray(l)||!l.length)return;dsTen=[TAT,...l.map(String),'Bù nhìn'];for(const f of doiTen.splice(0))f()};
+const hoiTen=async()=>{for(let i=0;i<2&&!dsTen;i++)try{nhanTen((await(await fetch(LINK_TEN,{method:'POST',body:'{"type":"nhansu"}',signal:AbortSignal.timeout(12e3)})).json()).ten)}catch(e){}};
+const layTen=()=>dsTen?Promise.resolve():new Promise(ok=>{doiTen.push(ok);if(trongApp)top.postMessage({nt:'nhansu'},trongApp);setTimeout(()=>hoiTen().then(ok),trongApp?1500:0)});
 const reTen=l=>new RegExp('('+[...l].sort((a,b)=>b.length-a.length).map(t=>'@'+t.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')+')');
 const timTag=s=>dsTen?[...new Set(s.split(reTen(dsTen)).filter((x,i)=>i%2).map(x=>x.slice(1)))]:[];
 function chonTag(cho,o,hang){
@@ -171,9 +175,10 @@ function chonTag(cho,o,hang){
     if(!dsTen)d.append(tao('p','','Chưa tải được danh sách tên. Kiểm tra mạng rồi bấm lại nút @.'));
     return l.length;
   };
-  const moDs=async tim=>{if(!dsTen){d.replaceChildren(tao('p','','Đang tải danh sách tên…'));mo(true);await layTen();const g=dangGo();if(g)tim=g[1]}mo(!!ve(tim)||!dsTen)};
-  n.onclick=()=>d.hidden?moDs(''):mo(false);
-  o.addEventListener('input',()=>{if(n.hidden)return;const g=dangGo();if(g){if(!dsTen&&!d.hidden)return;moDs(g[1])}else if(!d.hidden)mo(false)});
+  let hong=false; // tải hỏng thì bấm nút @ hoặc gõ tiếp là tải lại
+  const moDs=async tim=>{if(!dsTen){hong=false;d.replaceChildren(tao('p','','Đang tải danh sách tên…'));mo(true);await layTen();hong=!dsTen;const g=dangGo();if(g)tim=g[1]}mo(!!ve(tim)||!dsTen)};
+  n.onclick=()=>d.hidden||hong&&!dsTen?moDs(''):mo(false);
+  o.addEventListener('input',()=>{if(n.hidden)return;const g=dangGo();if(g){if(!dsTen&&!d.hidden&&!hong)return;moDs(g[1])}else if(!d.hidden)mo(false)});
   hang.children[2].before(n);cho.prepend(d);
   return{bo:()=>mo(false)};
 }
