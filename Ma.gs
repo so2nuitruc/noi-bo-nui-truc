@@ -16,7 +16,7 @@ const TAB = {
   bc: ['Phiếu bầu', ['Mã ý kiến', 'Người bầu (mã băm)', 'Lựa chọn số']],
   anh: ['Ảnh', ['Mã ý kiến hoặc bình luận', 'Lúc', 'Thứ tự', 'Ảnh (mã hoá, chia nhiều ô)']],
   chu: ['Chủ trang', ['Mật khẩu Bù nhìn (ít nhất ' + MA_NGAN_NHAT + ' ký tự), gõ vào ô bên phải →', '']],
-  may: ['Thông báo', ['endpoint', 'p256dh', 'auth']]
+  may: ['Thông báo', ['endpoint', 'p256dh', 'auth', 'Người dùng (để báo tag)']]
 };
 
 // Chạy một lần trong trình soạn thảo để cấp quyền và tạo các tab
@@ -279,7 +279,7 @@ function bao() {
 // TAG THÀNH VIÊN, dùng chung cho mọi app con: nút @ ở thanh trên của app tổng gửi vào đây, trang chủ hỏi ở đây để hiện popup cho người được tag.
 // Lưu ở tab "Tag" của Sheet này, tự xoá sau 14 ngày. Tag ẩn tên thì máy chủ không ghi người gửi.
 const TAG_HAN = 14 * 864e5, TAG_DAI = 500, TAG_NGUOI = 60, TAG_TAT = 'Tất cả', TAG_BN = 'Bù nhìn', TAG_AN = 'Ai đó';
-TAB.tag = ['Tag', ['Mã', 'Lúc', 'Người tag', 'Tag ai', 'App', 'Nội dung', 'Đã xem']];
+TAB.tag = ['Tag', ['Mã', 'Lúc', 'Người tag', 'Tag ai', 'App', 'Nội dung', 'Đã xem', 'Đã báo']];
 
 const tagChu_ = (x, n) => String(x == null ? '' : x).normalize('NFC').replace(/\s+/g, ' ').trim().slice(0, n);
 const tagDs_ = x => String(x).split('\n').filter(Boolean);
@@ -292,8 +292,11 @@ function tagAi_(r) {
 function tag_(r) {
   const ai = tagAi_(r);
   if (!ai) return { ok: false, loi: 'Bạn hãy chọn lại tên ở trang chủ rồi thử lại.' };
-  return r.type === 'taggui' ? tagGui_(r, ai) : r.type === 'tagxem' ? tagXem_(r, ai) : { ok: false };
+  const viec = { taggui: tagGui_, tagxem: tagXem_, tagbao: tagBao_, tagmay: tagMay_ }[r.type];
+  return viec ? viec(r, ai) : { ok: false };
 }
+// Dòng tag x có gửi tới người ai hay không; tag tất cả thì trừ người gửi
+const tagCua_ = (x, ai) => { const t = tagDs_(x[3]); return t[0] === TAG_TAT ? x[2] !== ai : t.indexOf(ai) >= 0; };
 // { ma, tat, toi: [tên], app, chu, an }
 function tagGui_(r, ai) {
   const ma = String(r.ma), app = tagChu_(r.app, 60), chu = String(r.chu || '').trim();
@@ -314,7 +317,7 @@ function tagGui_(r, ai) {
 }
 // Ghi nhận các tag vừa xem (da: [mã]) rồi trả các tag người này chưa xem, mới nhất trước
 function tagXem_(r, ai) {
-  const cua = x => { const t = tagDs_(x[3]); return t[0] === TAG_TAT ? x[2] !== ai : t.indexOf(ai) >= 0; };
+  const cua = x => tagCua_(x, ai);
   const da = Array.isArray(r.da) ? r.da.slice(0, 100).map(String) : [];
   if (da.length) khoa_(() => {
     tab_('tag').getDataRange().getValues().forEach((x, i) => {
@@ -329,4 +332,32 @@ function tagXem_(r, ai) {
     tag: dong_('tag').filter(x => cua(x) && tagDs_(x[6]).indexOf(ai) < 0 && !(new Date(x[1]).getTime() < Date.now() - TAG_HAN))
       .map(x => ({ ma: String(x[0]), luc: new Date(x[1]).getTime(), tu: String(x[2]), tat: String(x[3]) === TAG_TAT, app: String(x[4]), chu: String(x[5]) })).reverse().slice(0, 30)
   };
+}
+// Máy web đã bật thông báo cho biết ai đang dùng, để tag chỉ báo tới máy của người đó. { sub }
+function tagMay_(r, ai) {
+  const d = tbDangKy_(r.sub);
+  if (!d.ok) return d;
+  return khoa_(() => {
+    const s = tab_('may'), i = s.getDataRange().getValues().findIndex(x => x[0] === String(r.sub.endpoint));
+    if (i < 1) return { ok: false };
+    if (!s.getRange(1, 4).getValue()) s.getRange(1, 4).setValue(TAB.may[1][3]);
+    s.getRange(i + 1, 4).setValue("'" + ai);
+    return { ok: true };
+  });
+}
+// Gửi thông báo của một tag tới máy của những người được tag, mỗi tag một lần. { ma, tru }: tru là máy vừa gửi tag, để tag ẩn tên không báo lại chính máy đó, không lưu lại.
+// Trang gọi riêng sau khi tag đã lưu để người gửi không phải chờ. App Android tự hỏi bằng tagxem
+function tagBao_(r) {
+  const x = khoa_(() => {
+    const s = tab_('tag'), rows = s.getDataRange().getValues(), i = rows.findIndex(y => y[0] === String(r.ma));
+    if (i < 1 || rows[i][7]) return null;
+    if (!rows[0][7]) s.getRange(1, 8).setValue(TAB.tag[1][7]);
+    s.getRange(i + 1, 8).setValue('Đã báo');
+    SpreadsheetApp.flush();
+    return rows[i];
+  });
+  if (!x) return { ok: true };
+  const may = dong_('may').filter(m => m[3] && m[0] !== r.tru && tagCua_(x, String(m[3])));
+  if (may.length) tbGui_(may, { loai: 'tag', ma: String(x[0]), title: x[2] + (x[3] === TAG_TAT ? ' đã tag tất cả mọi người' : ' đã tag bạn'), body: x[4] + (x[5] ? ': ' + x[5] : '') });
+  return { ok: true };
 }

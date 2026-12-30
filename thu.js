@@ -5,7 +5,7 @@ const [,,MA,APP]=process.argv,tabs={},cache={},props={};
 const o=v=>typeof v==='string'&&v[0]==="'"?v.slice(1):v;
 const sh=n=>{const R=tabs[n]=tabs[n]||[];return{
   appendRow:r=>R.push(r.map(o)),setFrozenRows(){},getLastRow:()=>R.length,getMaxRows:()=>1000,insertRowsAfter(){},
-  deleteRow:i=>R.splice(i-1,1),deleteRows:(i,k)=>R.splice(i-1,k),getLastColumn:()=>7,
+  deleteRow:i=>R.splice(i-1,1),deleteRows:(i,k)=>R.splice(i-1,k),getLastColumn:()=>Math.max(0,...R.map(r=>r.length)),
   getDataRange:()=>({getValues:()=>R.map(r=>r.slice())}),
   getRange:(r,c,h=1,w=1)=>({getValue:()=>(R[r-1]||[])[c-1]??'',setValue:v=>{R[r-1][c-1]=o(v)},setNumberFormat(){},getValues:()=>R.slice(r-1,r-1+h).map(x=>Array.from({length:w},(_,i)=>x[c-1+i]??''))})}};
 const ss={getSheetByName:n=>tabs[n]?sh(n):null,insertSheet:sh};
@@ -14,12 +14,21 @@ const ctx=vm.createContext({console,Date,SpreadsheetApp:{getActive:()=>ss,flush(
   Utilities:{DigestAlgorithm:{SHA_256:1},Charset:{UTF_8:1},computeDigest:(a,s)=>[...cr.createHash('sha256').update(s).digest()],getUuid:()=>cr.randomUUID()},
   ContentService:{MimeType:{JSON:1},createTextOutput:t=>({setMimeType:()=>t})}});
 for(const f of[MA])vm.runInContext(fs.readFileSync(f,'utf8'),ctx);
+const daGui=[];ctx.tbGui_=(may,tin)=>daGui.push({may:may.map(m=>m[0]).sort().join(),tin});
+ctx.tbDangKy_=s=>{tabs['Thông báo']=tabs['Thông báo']||[['endpoint','p256dh','auth']];if(!tabs['Thông báo'].some(r=>r[0]===s.endpoint))tabs['Thông báo'].push([s.endpoint,'p','a']);return{ok:true}};
 tabs['Chủ trang']=[['Mật khẩu','matkhau9']];
 const goi=x=>JSON.parse(ctx.doPost({postData:{contents:JSON.stringify(x)}}));
 let loi=0;const ok=(d,t)=>{console.log(d?'  đạt ':'  SAI ',t);if(!d)loi++};
 (async()=>{
   ok(!goi({type:'taggui',ten:'Bù nhìn',ma:'aaaaaaaa1',tat:true,app:'X'}).ok,'không giả được Bù nhìn khi thiếu thẻ');
   ok(!goi({type:'tagxem',bn:'sai'}).ok,'thẻ Bù nhìn sai bị từ chối');
+  for(const[t,e]of[['Nguyễn An','m-an'],['Trần Bình','m-binh'],['Trần Bình','m-binh2'],['Lê Chi','m-chi']])goi({type:'tagmay',ten:t,sub:{endpoint:e}});
+  const g=(ma,x)=>goi({type:'taggui',ma,app:'HSD',ten:'Nguyễn An',...x}),bao=(ma,tru)=>{daGui.length=0;goi({type:'tagbao',ma,ten:'Nguyễn An',tru});return daGui.map(d=>d.may+'|'+d.tin.title+'|'+d.tin.body).join('#')};
+  g('push-0001',{toi:['Trần Bình'],chu:'xem tem'});ok(bao('push-0001')==='m-binh,m-binh2|Nguyễn An đã tag bạn|HSD: xem tem','báo đúng mọi máy của người được tag');ok(bao('push-0001')==='','mỗi tag chỉ báo một lần');
+  g('push-0002',{tat:true});ok(bao('push-0002').startsWith('m-binh,m-binh2,m-chi|Nguyễn An đã tag tất cả mọi người|HSD'),'tag tất cả báo mọi máy trừ người gửi');
+  g('push-0003',{tat:true,an:true});ok(bao('push-0003','m-an').startsWith('m-binh,m-binh2,m-chi|Ai đó'),'tag ẩn tên không báo lại máy gửi, không lộ tên');
+  goi({type:'tagmay',ten:'Phạm Dung',sub:{endpoint:'m-binh2'}});g('push-0004',{toi:['Trần Bình']});ok(bao('push-0004').startsWith('m-binh|'),'máy đổi người dùng thì báo theo người mới');
+  ok(goi({type:'tagxem',ten:'Trần Bình'}).tag.length===4,'app Android hỏi được tag chưa xem');tabs['Tag'].length=1;
   const srv=http.createServer((q,r)=>{const f=path.join(APP,q.url.split(/[?#]/)[0].replace(/\/$/,'/index.html'));fs.readFile(f,(e,b)=>{r.writeHead(e?404:200,{'content-type':{html:'text/html',js:'text/javascript',svg:'image/svg+xml',webp:'image/webp',woff2:'font/woff2'}[f.split('.').pop()]||'application/octet-stream'});r.end(b||'')})}).listen(0);
   const U='http://localhost:'+srv.address().port+'/',b=await chromium.launch();
   const may=async(toi,w=360)=>{const c=await b.newContext({viewport:{width:w,height:740},serviceWorkers:'block',deviceScaleFactor:2});
@@ -48,6 +57,12 @@ let loi=0;const ok=(d,t)=>{console.log(d?'  đạt ':'  SAI ',t);if(!d)loi++};
   const the=cr.createHash('sha256').update('bunhin|matkhau9').digest('hex'),bn=await may({bn:the});ok(/2 lượt tag/.test(await bn.textContent('#tagmoi')),'Bù nhìn nhận tag tất cả');
   await bn.click('#tagxong');await bn.waitForTimeout(150);await mo(bn,'kết ca');await bn.click('#tagnut');await bn.waitForTimeout(150);await bn.click('#taggui');ok(/chọn người/.test(await bn.textContent('#tagbao')),'chưa chọn người thì nhắc');
   await bn.goBack();await bn.waitForTimeout(150);ok(await bn.isHidden('#tag')&&await bn.evaluate(()=>!document.querySelector('main').inert),'nút lùi đóng bảng, trang chủ bấm được');
+  // App Android giả: trang phải báo ai dùng máy, tag nào khỏi báo; #tag đưa về trang chủ
+  const c2=await b.newContext({viewport:{width:360,height:740},serviceWorkers:'block'});await c2.route(/script\.google\.com/,rt=>{const q=rt.request();if(q.method()!=='POST')return rt.fulfill({contentType:'text/html',body:'x'});const x=JSON.parse(q.postData());rt.fulfill({contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify(goi(x))})});
+  await c2.addInitScript(()=>{localStorage.toi=JSON.stringify({ten:'Người Android'});window.goiMay=[];window.NuiTruc={trangThai:()=>'{"ca":true}',tag:s=>goiMay.push(JSON.parse(s)),caiDat(){},daXemYKien(){}}});
+  g('andr-0001',{toi:['Người Android'],chu:'a'});const ad=await c2.newPage();ad.on('pageerror',e=>ok(false,'lỗi trang: '+e.message));await ad.goto(U+'#tag');await ad.waitForTimeout(400);
+  ok(await ad.isVisible('#tagmoi')&&await ad.evaluate(()=>goiMay[0].ten==='Người Android'&&goiMay.some(x=>x.xem.includes('andr-0001'))),'app Android biết người dùng và tag đã hiện');
+  await ad.click('#tagxong');await mo(ad,'Checklist');g('andr-0002',{toi:['Người Android']});await ad.evaluate(()=>{location.hash='#tag'});await ad.waitForTimeout(500);ok(await ad.isVisible('#tagmoi')&&!await ad.evaluate(()=>document.querySelector('#view').classList.contains('on')),'bấm thông báo khi đang ở app con thì về trang chủ, hiện popup');
   const moi=await may();ok(await moi.isVisible('#ai')&&await moi.isHidden('#tagmoi'),'chưa chọn tên thì chưa hiện popup');await moi.click('#aids button:text-is("Lê Chi")');await moi.waitForTimeout(250);ok(await moi.isVisible('#tagmoi'),'chọn tên xong hiện popup');
   tabs['Tag'].slice(1).forEach(r=>r[1]=new Date(Date.now()-15*864e5));ok(goi({type:'tagxem',ten:'Người Mới'}).tag.length===0,'quá 14 ngày không hiện');
   console.log(loi?loi+' lỗi':'Tất cả đạt');await b.close();srv.close();process.exit(loi?1:0);
