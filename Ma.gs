@@ -10,8 +10,8 @@ const CAM_XUC = ['👍', '❤️', '😂', '🤩', '👏', '🔥', '😮', '🤯
 const KIEU = ['vui', 'phan', 'yeu', 'chay', 'gian', 'soc', 'buon', 'so', 'mia', 'can'];
 const MA_NGAN_NHAT = 6, SAI_TOI_DA = 10; // sai 10 lần thì khoá nhập mã 15 phút
 const TAB = {
-  yk: ['Ý kiến', ['Mã', 'Lúc', 'Nội dung', 'Bình chọn', 'Đóng', 'Kiểu chữ', 'Số ảnh']],
-  bl: ['Bình luận', ['Mã', 'Mã ý kiến', 'Lúc', 'Tên', 'Nội dung', 'Kiểu chữ', 'Số ảnh']],
+  yk: ['Ý kiến', ['Mã', 'Lúc', 'Nội dung', 'Bình chọn', 'Đóng', 'Kiểu chữ', 'Số ảnh', 'Tag']],
+  bl: ['Bình luận', ['Mã', 'Mã ý kiến', 'Lúc', 'Tên', 'Nội dung', 'Kiểu chữ', 'Số ảnh', 'Tag', 'Trả lời bình luận (mã)']],
   cx: ['Cảm xúc', ['Mã ý kiến hoặc bình luận', 'Người thả (mã băm)', 'Cảm xúc']],
   bc: ['Phiếu bầu', ['Mã ý kiến', 'Người bầu (mã băm)', 'Lựa chọn số']],
   anh: ['Ảnh', ['Mã ý kiến hoặc bình luận', 'Lúc', 'Thứ tự', 'Ảnh (mã hoá, chia nhiều ô)']],
@@ -53,6 +53,12 @@ function tab_(k) {
   if (!s) { s = ss.insertSheet(ten); s.appendRow(cot); s.setFrozenRows(1); }
   return s;
 }
+// Tab tạo từ bản cũ thì bổ sung tên các cột mới
+function duCot_(k) {
+  const s = tab_(k), cot = TAB[k][1];
+  if (s.getLastColumn() < cot.length) s.getRange(1, 1, 1, cot.length).setValues([cot]);
+  return s;
+}
 function khoa_(f) {
   const l = LockService.getScriptLock();
   l.waitLock(15000);
@@ -60,8 +66,8 @@ function khoa_(f) {
 }
 const dong_ = k => tab_(k).getDataRange().getValues().slice(1).filter(r => r[0]);
 const conHan_ = x => !(x.luc < Date.now() - HAN);
-const yk_ = () => dong_('yk').map(r => ({ ma: String(r[0]), luc: new Date(r[1]).getTime(), chu: String(r[2]), bc: r[3] ? String(r[3]).split('\n') : [], dong: !!r[4], kieu: String(r[5] || ''), anh: Number(r[6]) || 0 })).filter(conHan_);
-const bl_ = () => dong_('bl').map(r => ({ ma: String(r[0]), yk: String(r[1]), luc: new Date(r[2]).getTime(), ten: String(r[3]), chu: String(r[4]), kieu: String(r[5] || ''), anh: Number(r[6]) || 0 })).filter(conHan_);
+const yk_ = () => dong_('yk').map(r => ({ ma: String(r[0]), luc: new Date(r[1]).getTime(), chu: String(r[2]), bc: r[3] ? String(r[3]).split('\n') : [], dong: !!r[4], kieu: String(r[5] || ''), anh: Number(r[6]) || 0, tag: tagDs_(r[7] || '') })).filter(conHan_);
+const bl_ = () => dong_('bl').map(r => ({ ma: String(r[0]), yk: String(r[1]), luc: new Date(r[2]).getTime(), ten: String(r[3]), chu: String(r[4]), kieu: String(r[5] || ''), anh: Number(r[6]) || 0, tag: tagDs_(r[7] || ''), tra: String(r[8] || '') })).filter(conHan_);
 
 // Danh sách cho giao diện, mới nhất trước
 function ds(may) {
@@ -86,7 +92,8 @@ function tinh_(y, cx, bc, ai) {
   return kq;
 }
 
-// t: { ma, chu, bc } là ý kiến, bc là các lựa chọn bình chọn nếu có; { ma, chu, yk, ten } là bình luận (ten trống là ẩn danh); kieu là kiểu chữ; anh là các ảnh JPEG dạng base64
+// t: { ma, chu, bc } là ý kiến, bc là các lựa chọn bình chọn nếu có; { ma, chu, yk, ten } là bình luận (ten trống là ẩn danh); kieu là kiểu chữ; anh là các ảnh JPEG dạng base64;
+// tag là các tên được nhắc bằng @ trong chữ; tra là mã bình luận đang được trả lời; bn là thẻ Bù nhìn, chỉ kèm khi hiện tên
 function gui(t) {
   const ma = String(t.ma), chu = String(t.chu || '').trim(), anh = Array.isArray(t.anh) ? t.anh : [];
   if (!/^[a-z0-9-]{8,40}$/.test(ma) || !chu && !anh.length) throw new Error('Bạn chưa viết nội dung.');
@@ -96,16 +103,21 @@ function gui(t) {
   const bc = t.yk ? [] : [...new Set((Array.isArray(t.bc) ? t.bc : []).map(x => String(x).replace(/\s+/g, ' ').trim().slice(0, 80)).filter(Boolean))];
   if (bc.length === 1 || bc.length > 6) throw new Error('Bình chọn cần từ 2 đến 6 lựa chọn khác nhau.');
   const kieu = KIEU.indexOf(t.kieu) < 0 ? '' : t.kieu;
+  const chuan = chu.normalize('NFC'), tag = [...new Set((Array.isArray(t.tag) ? t.tag : []).map(x => tagChu_(x, 80)))].filter(x => x && chuan.indexOf('@' + x) >= 0).slice(0, TAG_NGUOI);
   khoa_(() => {
     const k = t.yk ? 'bl' : 'yk';
     if (dong_(k).some(r => r[0] === ma)) return; // gửi lại do mạng chậm
     if (t.yk) conMo_(t.yk);
+    const goc = t.yk && t.tra ? bl_().find(b => b.ma === String(t.tra) && b.yk === String(t.yk)) : null;
+    if (t.yk && t.tra && !goc) throw new Error('Bình luận bạn trả lời đã bị xoá.');
     dem_('p', MOI_PHUT);
     // Ghi ảnh trước, để khi bài hiện ra là đã có ảnh
     anh.forEach((a, i) => tab_('anh').appendRow([ma, new Date(), i + 1].concat(a.match(new RegExp('.{1,' + O_DAI + '}', 'g')).map(x => "'" + x))));
     // Dấu ' để Sheet luôn hiểu là chữ, không phải công thức
-    if (t.yk) tab_(k).appendRow([ma, String(t.yk), new Date(), "'" + String(t.ten || '').trim().slice(0, 40), "'" + chu, kieu, anh.length || '']);
-    else tab_(k).appendRow([ma, new Date(), "'" + chu, bc.length ? "'" + bc.join('\n') : '', '', kieu, anh.length || '']);
+    const ten = String(t.ten || '').trim().slice(0, 40), cotTag = tag.length ? "'" + tag.join('\n') : '';
+    if (t.yk) duCot_(k).appendRow([ma, String(t.yk), new Date(), "'" + ten, "'" + chu, kieu, anh.length || '', cotTag, goc ? goc.ma : '']);
+    else duCot_(k).appendRow([ma, new Date(), "'" + chu, bc.length ? "'" + bc.join('\n') : '', '', kieu, anh.length || '', cotTag]);
+    tagTuBai_(ma, t.yk ? ten : '', t.bn, tag, goc ? goc.ten : '', chu);
     SpreadsheetApp.flush();
   });
   return ds();
@@ -141,7 +153,7 @@ function xoaBai_(ds) {
   const bo = {};
   ds.forEach(m => { bo[m] = 1; });
   dong_('bl').forEach(r => { if (bo[r[1]]) bo[r[0]] = 1; });
-  ['anh', 'cx', 'bc', 'bl', 'yk'].forEach(k => xoaDong_(k, m => bo[m]));
+  ['tag', 'anh', 'cx', 'bc', 'bl', 'yk'].forEach(k => xoaDong_(k, m => bo[m]));
   SpreadsheetApp.flush();
 }
 // Dọn bài quá hạn, nhiều nhất một giờ một lần, chạy nhờ các máy đang mở app hoặc hỏi tin mới. Quá hạn mà chưa kịp dọn thì yk_, bl_ cũng đã giấu
@@ -265,21 +277,22 @@ function moi_(tu) {
 }
 
 // Giao diện gọi ngay sau khi gửi xong: báo những gì chưa báo tới các máy đã bật thông báo
-function bao() {
+function bao(ma) {
+  const daTag = ma ? tagDay_(ma) : []; // máy đã nhận thông báo tag của chính bài này thì khỏi báo thêm lần nữa
   const tin = khoa_(() => {
     const p = PropertiesService.getScriptProperties(), m = moi_(Number(p.getProperty('DA_BAO')) || 0);
     if (m.tieuDe) p.setProperty('DA_BAO', String(m.luc));
     return m;
   });
   if (!tin.tieuDe) return;
-  const may = dong_('may');
+  const may = dong_('may').filter(m => tin.yKien + tin.binhLuan > 1 || daTag.indexOf(m[0]) < 0);
   if (may.length) tbGui_(may, { title: tin.tieuDe, body: tin.noiDung });
 }
 
 // TAG THÀNH VIÊN, dùng chung cho mọi app con: nút @ ở thanh trên của app tổng gửi vào đây, trang chủ hỏi ở đây để hiện popup cho người được tag.
 // Lưu ở tab "Tag" của Sheet này, tự xoá sau 14 ngày. Tag ẩn tên thì máy chủ không ghi người gửi.
-const TAG_HAN = 14 * 864e5, TAG_DAI = 500, TAG_NGUOI = 60, TAG_TAT = 'Tất cả', TAG_BN = 'Bù nhìn', TAG_AN = 'Ai đó';
-TAB.tag = ['Tag', ['Mã', 'Lúc', 'Người tag', 'Tag ai', 'App', 'Nội dung', 'Đã xem', 'Đã báo']];
+const TAG_HAN = 14 * 864e5, TAG_DAI = 500, TAG_NGUOI = 60, TAG_TAT = 'Tất cả', TAG_BN = 'Bù nhìn', TAG_AN = 'Ai đó', TAG_HET = 'Tất cả mọi người', TAG_ND = 'Ném đá giấu tay';
+TAB.tag = ['Tag', ['Mã', 'Lúc', 'Người tag', 'Tag ai', 'App', 'Nội dung', 'Đã xem', 'Đã báo', 'Trả lời ai']];
 
 const tagChu_ = (x, n) => String(x == null ? '' : x).normalize('NFC').replace(/\s+/g, ' ').trim().slice(0, n);
 const tagDs_ = x => String(x).split('\n').filter(Boolean);
@@ -297,6 +310,15 @@ function tag_(r) {
 }
 // Dòng tag x có gửi tới người ai hay không; tag tất cả thì trừ người gửi
 const tagCua_ = (x, ai) => { const t = tagDs_(x[3]); return t[0] === TAG_TAT ? x[2] !== ai : t.indexOf(ai) >= 0; };
+// Người được nhắc bằng @ hoặc được trả lời trong bài, bình luận (gọi khi đang giữ khoá). Bài viết và bình luận ẩn danh thì người tag luôn là "Ai đó"
+function tagTuBai_(ma, ten, bn, tag, tra, chu) {
+  const tu = !ten || (ten === TAG_BN && !laBuNhin_(bn)) ? TAG_AN : ten;
+  const toi = tag.indexOf(TAG_HET) >= 0 ? [TAG_TAT] : [...new Set(tag.concat(tra || []))].filter(x => x !== tu && x !== TAG_TAT);
+  if (!toi.length) return;
+  duCot_('tag').appendRow([ma, new Date(), "'" + tu, "'" + toi.join('\n'), "'" + TAG_ND, "'" + (chu.length > 200 ? chu.slice(0, 199) + '…' : chu || '[Ảnh]'), '', '', tra ? "'" + tra : '']);
+}
+// Lời nhắn khi hiện cho người ai
+const tagLoi_ = (x, ai) => (x[8] && x[8] === ai ? 'Trả lời bình luận của bạn: ' : '') + x[5];
 // { ma, tat, toi: [tên], app, chu, an }
 function tagGui_(r, ai) {
   const ma = String(r.ma), app = tagChu_(r.app, 60), chu = String(r.chu || '').trim();
@@ -330,7 +352,7 @@ function tagXem_(r, ai) {
   return {
     ok: true,
     tag: dong_('tag').filter(x => cua(x) && tagDs_(x[6]).indexOf(ai) < 0 && !(new Date(x[1]).getTime() < Date.now() - TAG_HAN))
-      .map(x => ({ ma: String(x[0]), luc: new Date(x[1]).getTime(), tu: String(x[2]), tat: String(x[3]) === TAG_TAT, app: String(x[4]), chu: String(x[5]) })).reverse().slice(0, 30)
+      .map(x => ({ ma: String(x[0]), luc: new Date(x[1]).getTime(), tu: String(x[2]), tat: String(x[3]) === TAG_TAT, app: String(x[4]), chu: tagLoi_(x, ai) })).reverse().slice(0, 30)
   };
 }
 // Máy web đã bật thông báo cho biết ai đang dùng, để tag chỉ báo tới máy của người đó. { sub }
@@ -340,7 +362,7 @@ function tagMay_(r, ai) {
   return khoa_(() => {
     const s = tab_('may'), i = s.getDataRange().getValues().findIndex(x => x[0] === String(r.sub.endpoint));
     if (i < 1) return { ok: false };
-    if (!s.getRange(1, 4).getValue()) s.getRange(1, 4).setValue(TAB.may[1][3]);
+    duCot_('may');
     s.getRange(i + 1, 4).setValue("'" + ai);
     return { ok: true };
   });
@@ -348,16 +370,23 @@ function tagMay_(r, ai) {
 // Gửi thông báo của một tag tới máy của những người được tag, mỗi tag một lần. { ma, tru }: tru là máy vừa gửi tag, để tag ẩn tên không báo lại chính máy đó, không lưu lại.
 // Trang gọi riêng sau khi tag đã lưu để người gửi không phải chờ. App Android tự hỏi bằng tagxem
 function tagBao_(r) {
+  tagDay_(r.ma, r.tru);
+  return { ok: true };
+}
+// Trả về các máy đã gửi
+function tagDay_(ma, tru) {
   const x = khoa_(() => {
-    const s = tab_('tag'), rows = s.getDataRange().getValues(), i = rows.findIndex(y => y[0] === String(r.ma));
+    const s = tab_('tag'), rows = s.getDataRange().getValues(), i = rows.findIndex(y => y[0] === String(ma));
     if (i < 1 || rows[i][7]) return null;
-    if (!rows[0][7]) s.getRange(1, 8).setValue(TAB.tag[1][7]);
+    duCot_('tag');
     s.getRange(i + 1, 8).setValue('Đã báo');
     SpreadsheetApp.flush();
     return rows[i];
   });
-  if (!x) return { ok: true };
-  const may = dong_('may').filter(m => m[3] && m[0] !== r.tru && tagCua_(x, String(m[3])));
-  if (may.length) tbGui_(may, { loai: 'tag', ma: String(x[0]), title: x[2] + (x[3] === TAG_TAT ? ' đã tag tất cả mọi người' : ' đã tag bạn'), body: x[4] + (x[5] ? ': ' + x[5] : '') });
-  return { ok: true };
+  if (!x) return [];
+  const may = dong_('may').filter(m => m[3] && m[0] !== tru && tagCua_(x, String(m[3])));
+  const gui = (ds, chu) => { if (ds.length) tbGui_(ds, { loai: 'tag', ma: String(x[0]), title: x[2] + (x[3] === TAG_TAT ? ' đã tag tất cả mọi người' : ' đã tag bạn'), body: x[4] + (chu ? ': ' + chu : '') }); };
+  gui(may.filter(m => m[3] !== x[8]), x[5]);
+  gui(may.filter(m => m[3] === x[8]), tagLoi_(x, x[8]));
+  return may.map(m => m[0]);
 }
